@@ -62,18 +62,34 @@ async def odrzi_rundu(ctx, user_ids, broj_pitanja=40):
         for idx, opt in enumerate(options):
             msg += f"{idx+1}. {opt}\n"
         msg += "\nOdgovorite brojem (1-4). Imate 15 sekundi!"
-        await ctx.send(msg)
+        for user_id in user_ids:
+            try:
+                user = await bot.fetch_user(user_id) 
+                await user.send(msg)
+            except discord.Forbidden:
+                    await ctx.send(f"<@{user_id}> nema otvorene DM poruke. Preskačemo ih.")
+            except Exception as e:
+                print(f"DM greška za {user_id}: {e}")
+
+
 
         def check(m):
-            return m.channel == ctx.channel and m.author.id in user_ids and m.content.isdigit() and 1 <= int(m.content) <= 4
+            return (
+        isinstance(m.channel, discord.DMChannel)
+        and m.author.id in user_ids
+        and m.content.isdigit()
+        and 1 <= int(m.content) <= 4
+            )
+
 
         answers = {}
         start = asyncio.get_event_loop().time()
-        timeout = 15
+        timeout = 20
         while (asyncio.get_event_loop().time() - start) < timeout:
             try:
                 msg = await bot.wait_for('message', check=check, timeout=timeout - (asyncio.get_event_loop().time() - start))
-                answers[msg.author.id] = int(msg.content) - 1
+                if msg.author.id not in answers:
+                    answers[msg.author.id] = int(msg.content) - 1
             except asyncio.TimeoutError:
                 break
 
@@ -103,6 +119,8 @@ async def prikazi_leaderboard(ctx):
 
 @bot.command()
 async def startquiz(ctx):
+    cursor.execute("DELETE FROM scores")
+    db_conn.commit()
     if ctx.channel.id in active_quizzes:
         await ctx.send("Kviz je već aktivan u ovom kanalu!")
         return
@@ -113,8 +131,9 @@ async def startquiz(ctx):
     start = asyncio.get_event_loop().time()
     while (asyncio.get_event_loop().time() - start) < 10:
         try:
-            msg = await bot.wait_for('message', check=lambda m: m.channel==ctx.channel, timeout=10 - (asyncio.get_event_loop().time() - start))
+            msg = await bot.wait_for('message', check=lambda m: m.channel==ctx.channel and not m.author.bot, timeout=10 - (asyncio.get_event_loop().time() - start))
             user_ids.add(msg.author.id)
+            user_ids.discard(bot.user.id)
         except asyncio.TimeoutError:
             break
 
