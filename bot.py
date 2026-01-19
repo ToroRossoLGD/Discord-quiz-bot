@@ -34,13 +34,21 @@ cursor = db_conn.cursor(dictionary=True)
 
 
 intents = discord.Intents.default()
-intents.message_content = True  
+intents.message_content = True
+intents.reactions = True
+intents.members = True  
 
-bot = commands.Bot(command_prefix='!', intents=intents)
+bot = commands.Bot(command_prefix='!', intents=intents, partials = ["MESSAGE", "CHANNEL", "REACTION"])
 
 
 
 active_quizzes = {}  
+EMOJI_MAP = {
+    "1️⃣": 0,
+    "2️⃣": 1,
+    "3️⃣": 2,
+    "4️⃣": 3
+}
 
 @bot.event
 async def on_ready():
@@ -61,11 +69,10 @@ async def odrzi_rundu(ctx, user_ids, broj_pitanja=40):
 
         for idx, opt in enumerate(options):
             msg += f"{idx+1}. {opt}\n"
-        msg += "\nOdgovorite brojem (1-4). Imate 15 sekundi!"
+        msg += "\nOdgovorite reakcijom(1-4). Imate 15 sekundi!"
         for user_id in user_ids:
             try:
                 user = await bot.fetch_user(user_id) 
-                await user.send(msg)
             except discord.Forbidden:
                     await ctx.send(f"<@{user_id}> nema otvorene DM poruke. Preskačemo ih.")
             except Exception as e:
@@ -83,15 +90,44 @@ async def odrzi_rundu(ctx, user_ids, broj_pitanja=40):
 
 
         answers = {}
-        start = asyncio.get_event_loop().time()
         timeout = 20
+
+        dm_messages = {}
+
+
+        for user_id in user_ids:
+            user = await bot.fetch_user(user_id)
+            if not user:
+                continue
+            try:
+                dm = await user.send(msg)
+                dm_messages[user_id] = dm
+                for emoji in EMOJI_MAP.keys():
+                    await dm.add_reaction(emoji)
+            except discord.Forbidden:
+                await ctx.send(f"<@{user_id}> nema otvorene DM poruke.")
+
+        def reaction_check(reaction, user):
+            return (
+                user.id in user_ids
+                and reaction.message.id == dm_messages.get(user.id).id
+                and str(reaction.emoji) in EMOJI_MAP
+                and user.id not in answers
+            )
+
+        start = asyncio.get_event_loop().time()
+
         while (asyncio.get_event_loop().time() - start) < timeout:
             try:
-                msg = await bot.wait_for('message', check=check, timeout=timeout - (asyncio.get_event_loop().time() - start))
-                if msg.author.id not in answers:
-                    answers[msg.author.id] = int(msg.content) - 1
+                reaction, user = await bot.wait_for(
+                    "reaction_add",
+                    timeout=timeout - (asyncio.get_event_loop().time() - start),
+                    check=reaction_check
+                )
+                answers[user.id] = EMOJI_MAP[str(reaction.emoji)]
             except asyncio.TimeoutError:
                 break
+
 
         for user_id in user_ids:
             if user_id in answers and answers[user_id] == correct_index:
